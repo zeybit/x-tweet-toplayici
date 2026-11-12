@@ -17,13 +17,41 @@
     try { chrome.runtime.sendMessage(msg, (r) => { void chrome.runtime.lastError; res(r); }); } catch (e) { res(null); }
   });
 
-  /* ---------------- Ayrıştırma ---------------- */
+  /* ---------------- Ayrıştırma (yeni ve eski X yapısı) ---------------- */
   const unwrap = (r) => {
     if (!r) return null;
-    if (r.__typename === "TweetWithVisibilityResults" && r.tweet) return r.tweet;
+    if (r.__typename === "TweetWithVisibilityResults" && r.tweet) r = r.tweet;
     if (r.__typename === "TweetTombstone" || r.__typename === "TweetUnavailable") return null;
-    return r.legacy ? r : r.tweet && r.tweet.legacy ? r.tweet : null;
+    if (r.details || r.legacy) return r;
+    return r.tweet && (r.tweet.details || r.tweet.legacy) ? r.tweet : null;
   };
+
+  // Ham yanıt metnini JSON nesnelerine çevir (düz JSON veya HTML'e gömülü veri)
+  function readLiteral(s, q) {
+    let j = q + 1, out = "";
+    while (j < s.length) {
+      const c = s[j];
+      if (c === "\\") { out += c + s[j + 1]; j += 2; continue; }
+      if (c === '"') break;
+      out += c; j++;
+    }
+    return [out, j];
+  }
+  function toObjects(text) {
+    try { return [JSON.parse(text)]; } catch (e) {}
+    const out = [];
+    let p = 0;
+    while ((p = text.indexOf('"{\\"data', p)) >= 0) {
+      const [lit, end] = readLiteral(text, p);
+      try { out.push(JSON.parse(JSON.parse('"' + lit + '"'))); } catch (e) {}
+      p = end + 1;
+    }
+    if (!out.length) {
+      const i = text.indexOf('{"data"');
+      if (i >= 0) { try { out.push(JSON.parse(text.slice(i))); } catch (e) {} }
+    }
+    return out;
+  }
 
   function collectTweets(node, out) {
     if (!node || typeof node !== "object") return;
@@ -36,26 +64,45 @@
     for (const k in node) collectTweets(node[k], out);
   }
 
+  function findUsers(node, target, out) {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) { for (const n of node) findUsers(n, target, out); return; }
+    if (node.__typename === "User") {
+      const sn = (node.core && node.core.screen_name) || (node.legacy && node.legacy.screen_name);
+      if (sn && sn.toLowerCase() === target) out.push(node);
+    }
+    for (const k in node) if (k !== "tweet_results") findUsers(node[k], target, out);
+  }
+
+  function toIso(v) {
+    if (v == null) return null;
+    const d = typeof v === "number" || /^\d+$/.test(String(v)) ? new Date(+v) : new Date(v);
+    return isNaN(d) ? null : d.toISOString();
+  }
+
   function parseUser(u) {
     if (!u) return null;
     const L = u.legacy || {}, C = u.core || {};
     const username = C.screen_name || L.screen_name;
     if (!username) return null;
+    const rc = u.relationship_counts || {}, tc = u.tweet_counts || {};
+    const pick = (...v) => v.find((x) => x != null);
     return {
       username,
       name: C.name || L.name || username,
-      description: L.description || (u.profile_bio && u.profile_bio.description) || "",
-      followers: L.followers_count || 0,
-      following: L.friends_count || 0,
-      tweetCount: L.statuses_count || 0,
+      description: (u.profile_bio && u.profile_bio.description) || L.description || "",
+      followers: pick(rc.followers, L.followers_count),
+      following: pick(rc.following, L.friends_count),
+      tweetCount: pick(tc.tweets, L.statuses_count),
       avatar: ((u.avatar && u.avatar.image_url) || L.profile_image_url_https || "").replace("_normal", "_200x200"),
-      created_at: C.created_at || L.created_at || null,
+      created_at: toIso(C.created_at_ms || C.created_at || L.created_at),
     };
   }
 
-  function mediaOf(legacy) {
-    const list = (legacy.extended_entities && legacy.extended_entities.media) || (legacy.entities && legacy.entities.media) || [];
-    return list.map((m) => {
+  function mediaOf(r) {
+    const L = r.legacy || {};
+    const list = r.media_entities2 || r.media_entities || (L.extended_entities && L.extended_entities.media) || (L.entities && L.entities.media) || [];
+    return list.filter((m) => m && m.type).map((m) => {
       let url = m.media_url_https || "";
       if ((m.type === "video" || m.type === "animated_gif") && m.video_info && m.video_info.variants) {
         const mp4 = m.video_info.variants.filter((v) => v.content_type === "video/mp4").sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
@@ -66,10 +113,14 @@
   }
 
   function textOf(r) {
-    const L = r.legacy;
-    let t = (r.note_tweet && r.note_tweet.note_tweet_results && r.note_tweet.note_tweet_results.result && r.note_tweet.note_tweet_results.result.text) || L.full_text || "";
+    const L = r.legacy || {}, D = r.details || {};
+    const note = r.note_tweet && r.note_tweet.note_tweet_results && r.note_tweet.note_tweet_results.result;
+    let t = (note && note.text) || D.full_text || L.full_text || "";
+    const urls = r.url_entities || (L.entities && L.entities.urls) || [];
+    for (const u of urls) if (u && u.url && u.expanded_url) t = t.split(u.url).join(u.expanded_url);
+    // medya için eklenen sondaki t.co bağlantısını kaldır
+    if (mediaOf(r).length) t = t.replace(/\s*https:\/\/t\.co\/\w+\s*$/, "");
     for (const m of (L.entities && L.entities.media) || []) if (m.url) t = t.replace(m.url, "");
-    for (const u of (L.entities && L.entities.urls) || []) if (u.url && u.expanded_url) t = t.split(u.url).join(u.expanded_url);
     return t.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
   }
 
@@ -77,30 +128,39 @@
     return parseUser(r.core && r.core.user_results && r.core.user_results.result);
   }
 
+  const res = (x) => x && unwrap(x.result);
+
   function normalize(r) {
-    const L = r.legacy;
+    const L = r.legacy || {};
     let type = "post";
     let text = textOf(r);
-    let media = mediaOf(L);
-    const rt = unwrap(L.retweeted_status_result && L.retweeted_status_result.result);
+    let media = mediaOf(r);
+    const rt = res(r.retweeted_tweet_results) || res(r.retweeted_status_results) || res(L.retweeted_status_result);
+    const replyId = (r.reply_to_results && r.reply_to_results.rest_id) || L.in_reply_to_status_id_str;
+    const replyUser = r.reply_to_user_results && r.reply_to_user_results.result;
+    const isQuote = !!(r.quoted_tweet_results || L.is_quote_status || L.quoted_status_permalink);
     if (rt) {
       type = "retweet";
       const a = authorOf(rt);
       text = `RT @${a ? a.username : "?"}: ${textOf(rt)}`;
-      media = mediaOf(rt.legacy);
-    } else if (L.in_reply_to_status_id_str) type = "reply";
-    else if (L.is_quote_status) type = "quote";
+      media = mediaOf(rt);
+    } else if (/^RT @\w+:/.test(text)) type = "retweet";
+    else if (replyId) type = "reply";
+    else if (isQuote) type = "quote";
     const src = rt || r;
+    const C = src.counts || src.legacy || {};
+    const created = toIso((r.details && r.details.created_at_ms) || L.created_at);
+    if (!created) throw new Error("tarih yok");
     return {
       id: r.rest_id || L.id_str,
-      created_at: new Date(L.created_at).toISOString(),
+      created_at: created,
       text, type,
-      replyTo: L.in_reply_to_screen_name || null,
-      likes: src.legacy.favorite_count || 0,
-      retweets: src.legacy.retweet_count || 0,
-      replies: src.legacy.reply_count || 0,
-      quotes: src.legacy.quote_count || 0,
-      bookmarks: src.legacy.bookmark_count || 0,
+      replyTo: (replyUser && replyUser.core && replyUser.core.screen_name) || L.in_reply_to_screen_name || null,
+      likes: C.favorite_count || 0,
+      retweets: C.retweet_count || 0,
+      replies: C.reply_count || 0,
+      quotes: C.quote_count || 0,
+      bookmarks: C.bookmark_count || 0,
       impressions: +((src.views && src.views.count) || 0),
       media, hasMedia: media.length > 0,
       lang: L.lang || "",
@@ -119,7 +179,7 @@
         if (!d.tweets[t.id]) added++;
         d.tweets[t.id] = t;
       }
-      if (user && (!d.user || user.followers || !d.user.description)) d.user = Object.assign({}, d.user || {}, user);
+      if (user) { const m = Object.assign({}, d.user || {}); for (const k in user) if (user[k] != null && user[k] !== "") m[k] = user[k]; d.user = m; }
       d.updatedAt = Date.now();
       await chrome.storage.local.set({ [key]: d });
       if (added) { seenThisUrl += added; idle = 0; }
@@ -130,19 +190,20 @@
 
   function handle(msg) {
     if (finished || !job) return;
-    let json;
-    try { json = JSON.parse(msg.body); } catch (e) { return; }
+    const objs = toObjects(msg.body);
+    if (!objs.length) return;
     const target = job.username.toLowerCase();
 
-    if (msg.op === "UserByScreenName") {
-      const u = parseUser(json && json.data && json.data.user && json.data.user.result);
-      if (u && u.username.toLowerCase() === target) save([], u);
-      return;
+    const users = [];
+    findUsers(objs, target, users);
+    let user = null;
+    for (const u of users) {
+      const p = parseUser(u);
+      if (p && (!user || (p.followers != null && user.followers == null) || (p.description && !user.description))) user = Object.assign({}, user || {}, p);
     }
 
     const raw = [];
-    collectTweets(json, raw);
-    let user = null;
+    collectTweets(objs, raw);
     const start = job.start ? new Date(job.start + "T00:00:00") : null;
     const end = job.end ? new Date(job.end + "T23:59:59") : null;
     const keep = [];
@@ -150,7 +211,7 @@
     for (const r of raw) {
       const a = authorOf(r);
       if (!a || a.username.toLowerCase() !== target) continue;
-      user = user || a;
+      if (!user) user = a;
       let t;
       try { t = normalize(r); } catch (e) { continue; }
       total++;
@@ -199,7 +260,7 @@
       job = st.job;
       if (!job || !job.active) { finished = true; return; }
 
-      if (/^\/(i\/flow\/login|login)/.test(location.pathname)) { finished = true; send({ cmd: "needLogin" }); return; }
+      if (/^\/(i\/flow\/login|login|i\/jf\/onboarding)/.test(location.pathname)) { finished = true; send({ cmd: "needLogin" }); return; }
 
       send({ cmd: "visibility", hidden: document.visibilityState === "hidden" });
 

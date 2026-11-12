@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "X Tweet Toplayıcı",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Bir X hesabının gönderi ve yanıtlarını otomatik kaydırarak toplar; filtreleyip CSV/Excel/JSON olarak export eder.",
   "permissions": ["storage", "unlimitedStorage", "tabs", "cookies"],
   "host_permissions": ["https://x.com/*", "https://twitter.com/*"],
