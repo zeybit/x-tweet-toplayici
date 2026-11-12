@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>X Tweet Toplayıcı</title>
+<style>
+  :root{
+    --bg:#0b0d10; --panel:#14171c; --panel2:#1b1f26; --line:#2a2f38; --text:#e7e9ea; --muted:#8b939e;
+    --accent:#1d9bf0; --accent2:#0f6fb0; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444;
+    --reply:#a78bfa; --rt:#22c55e; --quote:#f59e0b; --post:#1d9bf0;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{display:flex;align-items:center;gap:12px;padding:14px 22px;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(11,13,16,.92);backdrop-filter:blur(8px);z-index:5}
+  header h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.2px}
+  header .logo{width:28px;height:28px;border-radius:7px;background:#000;border:1px solid var(--line);display:grid;place-items:center;font-weight:800}
+  .pill{font-size:12px;padding:3px 9px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
+  .pill.ok{color:var(--ok);border-color:#1f4d33}.pill.warn{color:var(--warn);border-color:#5a4210}
+  main{display:grid;grid-template-columns:300px 1fr;gap:18px;padding:18px 22px;max-width:1500px;margin:0 auto}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .card h3{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);font-weight:600}
+  aside{display:flex;flex-direction:column;gap:14px}
+  label{display:block;font-size:12px;color:var(--muted);margin:8px 0 4px}
+  input[type=text],input[type=number],input[type=date],select{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:8px 10px;font:inherit}
+  input:focus,select:focus{outline:2px solid var(--accent2);border-color:transparent}
+  .row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+  .check{display:flex;align-items:center;gap:8px;margin:6px 0;color:var(--text);font-size:13px;cursor:pointer}
+  .check input{accent-color:var(--accent);width:15px;height:15px}
+  button{font:inherit;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:8px 12px;cursor:pointer}
+  button:hover{border-color:#3a414d}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  button.primary:hover{background:#1a8cd8}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .full{width:100%;margin-top:10px}
+  .hint{font-size:12px;color:var(--muted);margin-top:6px}
+  .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .seg button{flex:1;border:0;border-radius:0;background:transparent;color:var(--muted);padding:7px 6px;font-size:12.5px}
+  .seg button.on{background:var(--panel2);color:var(--text)}
+  .profile{display:flex;gap:14px;align-items:center}
+  .profile img{width:58px;height:58px;border-radius:50%;border:1px solid var(--line);background:var(--panel2)}
+  .profile .name{font-size:17px;font-weight:650}
+  .profile .handle{color:var(--muted)}
+  .profile .bio{color:#c9cdd2;font-size:13px;margin-top:4px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-top:14px}
+  .stat{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .stat .v{font-size:20px;font-weight:650;font-variant-numeric:tabular-nums}
+  .stat .k{font-size:11.5px;color:var(--muted)}
+  .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0 10px}
+  .toolbar .search{flex:1;min-width:200px}
+  .toolbar .count{color:var(--muted);font-size:13px}
+  .list{display:flex;flex-direction:column;gap:8px}
+  .tw{display:grid;grid-template-columns:22px 1fr;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+  .tw.sel{border-color:var(--accent2);background:#111a24}
+  .tw input{accent-color:var(--accent);margin-top:3px;width:15px;height:15px}
+  .tw .meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--muted);margin-bottom:5px}
+  .tag{font-size:11px;font-weight:600;padding:1px 7px;border-radius:5px;border:1px solid}
+  .tag.post{color:var(--post);border-color:#174a6e}.tag.reply{color:var(--reply);border-color:#463a6e}
+  .tag.retweet{color:var(--rt);border-color:#1f4d33}.tag.quote{color:var(--quote);border-color:#5a4210}
+  .tag.media{color:#e7e9ea;border-color:#3a414d}
+  .tw .text{white-space:pre-wrap;word-break:break-word}
+  .tw .text a{color:var(--accent);text-decoration:none}
+  .thumbs{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+  .thumbs img{height:84px;max-width:150px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+  .thumbs .noimg{height:84px;width:120px;border-radius:8px;border:1px dashed var(--line);display:grid;place-items:center;color:var(--muted);font-size:12px}
+  .metrics{display:flex;gap:16px;margin-top:8px;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .metrics a{margin-left:auto;color:var(--muted)}
+  .empty{text-align:center;color:var(--muted);padding:60px 20px;border:1px dashed var(--line);border-radius:12px}
+  .msg{padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:13px;display:none}
+  .msg.err{display:block;background:#2a1215;border:1px solid #5c1d22;color:#fca5a5}
+  .msg.info{display:block;background:#0f1d2b;border:1px solid #174a6e;color:#9fd2fa}
+  .pager{display:flex;justify-content:center;gap:8px;margin:14px 0}
+  .spinner{display:inline-block;width:14px;height:14px;border:2px solid #ffffff55;border-top-color:#fff;border-radius:50%;animation:s .8s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes s{to{transform:rotate(360deg)}}
+  .export-sum{font-size:12.5px;color:var(--muted);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:10px}
+  .export-sum b{color:var(--text)}
+  .progress{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px;font-size:13px}
+  .progress .big{font-size:22px;font-weight:650;font-variant-numeric:tabular-nums}
+  .bar{height:6px;background:#0b0d10;border-radius:4px;overflow:hidden;margin:8px 0}
+  .bar i{display:block;height:100%;background:var(--accent);width:0;transition:width .4s}
+  .bar.indet i{width:30%;animation:ind 1.4s ease-in-out infinite}
+  @keyframes ind{0%{margin-left:-30%}100%{margin-left:100%}}
+  .warnbox{color:#fcd34d;font-size:12.5px;margin-top:6px}
+  button.danger{background:#3a1418;border-color:#5c1d22;color:#fca5a5}
+  .linkbtn{background:none;border:0;color:var(--accent);padding:0;cursor:pointer;font:inherit;text-decoration:underline}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">𝕏</div>
+  <h1>Tweet Toplayıcı</h1>
+  <span id="jobPill" class="pill">Hazır</span>
+  <span style="flex:1"></span>
+  <select id="savedSel" style="width:auto"><option value="">Kaydedilen hesaplar</option></select>
+  <button id="delBtn" title="Görüntülenen hesabın verilerini sil" style="display:none">Sil</button>
+</header>
+
+<main>
+  <aside>
+    <div class="card">
+      <h3>Toplama</h3>
+      <label>Kullanıcı adı</label>
+      <input id="username" type="text" placeholder="@kullaniciadi" autocomplete="off" />
+      <label>Yöntem</label>
+      <div class="seg" id="modeSeg">
+        <button data-v="profile" class="on">Profil (hızlı)</button>
+        <button data-v="deep">Derin (tüm geçmiş)</button>
+      </div>
+      <div class="hint" id="modeHint"></div>
+      <label class="check"><input type="checkbox" id="incReplies" checked> Yanıtları topla</label>
+      <label class="check"><input type="checkbox" id="incRts" checked> Retweet'leri topla</label>
+      <div class="row">
+        <div><label>Başlangıç</label><input id="fStart" type="date"></div>
+        <div><label>Bitiş</label><input id="fEnd" type="date"></div>
+      </div>
+      <div class="row">
+        <div><label>En fazla (0 = sınırsız)</label><input id="maxCount" type="number" min="0" step="50" value="0" /></div>
+        <div><label>Hız</label><select id="speed"><option value="slow">Yavaş (güvenli)</option><option value="normal" selected>Normal</option><option value="fast">Hızlı</option></select></div>
+      </div>
+      <button class="primary full" id="startBtn">Toplamayı başlat</button>
+      <button class="danger full" id="stopBtn" style="display:none">Durdur</button>
+      <div class="progress" id="progress" style="display:none">
+        <div class="big" id="pCount">0</div>
+        <div style="color:var(--muted);font-size:12px">yeni gönderi toplandı</div>
+        <div class="bar indet" id="pBar"><i></i></div>
+        <div id="pStatus"></div>
+        <div style="color:var(--muted);font-size:12px;margin-top:4px" id="pTime"></div>
+        <div class="warnbox" id="pWarn"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Filtreler</h3>
+      <label>Gönderi türü</label>
+      <label class="check"><input type="checkbox" class="ft" value="post" checked> Gönderiler</label>
+      <label class="check"><input type="checkbox" class="ft" value="reply" checked> Yanıtlar</label>
+      <label class="check"><input type="checkbox" class="ft" value="quote" checked> Alıntılar</label>
+      <label class="check"><input type="checkbox" class="ft" value="retweet" checked> Retweet'ler</label>
+      <label>Medya</label>
+      <div class="seg" id="mediaSeg">
+        <button data-v="all" class="on">Hepsi</button>
+        <button data-v="with">Medyalı</button>
+        <button data-v="without">Medyasız</button>
+      </div>
+      <div class="row">
+        <div><label>Tarihten</label><input id="dFrom" type="date"></div>
+        <div><label>Tarihe</label><input id="dTo" type="date"></div>
+      </div>
+      <label>En az beğeni</label>
+      <input id="minLikes" type="number" min="0" value="0" />
+      <button class="full" id="resetFilters">Filtreleri sıfırla</button>
+    </div>
+
+    <div class="card">
+      <h3>Export</h3>
+      <label>Kapsam</label>
+      <div class="seg" id="scopeSeg">
+        <button data-v="filtered" class="on">Filtrelenenler</button>
+        <button data-v="selected">Seçilenler</button>
+      </div>
+      <label>Biçim</label>
+      <select id="fmt">
+        <option value="csv">CSV (Excel uyumlu)</option>
+        <option value="xls">Excel (.xls)</option>
+        <option value="json">JSON</option>
+        <option value="txt">Düz metin (.txt)</option>
+      </select>
+      <label class="check"><input type="checkbox" id="exMedia" checked> Medya içeren gönderileri dahil et</label>
+      <label class="check"><input type="checkbox" id="exMediaUrls" checked> Medya bağlantılarını sütun olarak ekle</label>
+      <label class="check"><input type="checkbox" id="exMetrics" checked> Etkileşim sayılarını ekle</label>
+      <div class="export-sum" id="exportSum"></div>
+      <button class="primary full" id="exportBtn">Export et</button>
+    </div>
+  </aside>
+
+  <section>
+    <div id="msg" class="msg"></div>
+    <div id="profileCard" class="card" style="display:none"></div>
+    <div class="toolbar" id="toolbar" style="display:none">
+      <input id="q" class="search" type="text" placeholder="Metinde ara… (ör. kampanya, #etiket)" />
+      <select id="sort" style="width:auto">
+        <option value="new">En yeni</option>
+        <option value="old">En eski</option>
+        <option value="likes">En çok beğeni</option>
+        <option value="rts">En çok retweet</option>
+        <option value="imp">En çok görüntülenme</option>
+      </select>
+      <button id="selAll">Filtrelenenlerin hepsini seç</button>
+      <button id="selNone">Seçimi temizle</button>
+      <span class="count" id="countLbl"></span>
+    </div>
+    <div id="list" class="list">
+      <div class="empty">Kullanıcı adını yazıp <b>Toplamayı başlat</b>'a basın.<br>Küçük bir X penceresi açılır ve sayfayı sizin yerinize kaydırır — o pencereyi <b>küçültmeyin</b>.</div>
+    </div>
+    <div class="pager" id="pager"></div>
+  </section>
+</main>
+<script src="dashboard.js"></script>
+</body>
+</html>
